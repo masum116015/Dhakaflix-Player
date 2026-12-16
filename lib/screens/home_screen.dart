@@ -3,6 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_item.dart';
 import '../services/server_parser.dart';
 import '../services/update_service.dart';
+import '../services/search_service.dart';
+import '../services/theme_controller.dart';
+import '../widgets/movie_card.dart';
 import 'browser_screen.dart';
 import 'downloads_screen.dart';
 
@@ -20,6 +23,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = false;
   String? _error;
   String _currentServer = '172.16.50.4';
+  String _query = '';
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -64,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _categories = items;
         _loading = false;
       });
+      SearchService.instance.ensureIndex(raw, items);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -77,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _ipController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -158,7 +165,49 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.bolt),
                 label: const Text('Load Server'),
               ),
-              const SizedBox(height: 16),
+              const Divider(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text('THEME',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey)),
+              ),
+              AnimatedBuilder(
+                animation: ThemeController.instance,
+                builder: (_, __) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: SegmentedButton<ThemeMode>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                          value: ThemeMode.light,
+                          icon: Icon(Icons.light_mode_outlined),
+                          label: Text('Day')),
+                      ButtonSegment(
+                          value: ThemeMode.dark,
+                          icon: Icon(Icons.dark_mode_outlined),
+                          label: Text('Night')),
+                      ButtonSegment(
+                          value: ThemeMode.system,
+                          icon: Icon(Icons.phone_android),
+                          label: Text('Auto')),
+                    ],
+                    selected: {ThemeController.instance.mode},
+                    onSelectionChanged: (s) =>
+                        ThemeController.instance.setMode(s.first),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.manage_search),
+                title: const Text('Rebuild search index'),
+                onTap: () {
+                  Navigator.pop(context);
+                  SearchService.instance.rebuild(_currentServer, _categories);
+                },
+              ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.download_for_offline_outlined),
@@ -196,7 +245,89 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      body: _buildBody(),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: 'Search movies & content...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                isDense: true,
+              ),
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          ),
+          Expanded(
+            child: _query.trim().isEmpty ? _buildBody() : _buildResults(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResults() {
+    return AnimatedBuilder(
+      animation: SearchService.instance,
+      builder: (context, _) {
+        final s = SearchService.instance;
+        final results = s.search(_query);
+        return Column(
+          children: [
+            if (s.building)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(children: [
+                  const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 8),
+                  Text('Indexing server... ${s.index.length} found',
+                      style: const TextStyle(fontSize: 12)),
+                ]),
+              ),
+            Expanded(
+              child: results.isEmpty
+                  ? Center(
+                      child: Text(s.building
+                          ? 'Searching...'
+                          : 'No matching content found.'))
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(12),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        childAspectRatio: 0.55,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemCount: results.length,
+                      itemBuilder: (_, i) => MovieCard(
+                        entry: results[i],
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BrowserScreen(
+                                title: results[i].name, url: results[i].url),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 

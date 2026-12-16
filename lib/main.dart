@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'screens/home_screen.dart';
+import 'services/theme_controller.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  await ThemeController.instance.load();
   runApp(const DhakaFlixPlayerApp());
 }
 
@@ -13,16 +15,16 @@ class DhakaFlixPlayerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'DhakaFlix Player',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFFE50914),
+    return AnimatedBuilder(
+      animation: ThemeController.instance,
+      builder: (_, __) => MaterialApp(
+        title: 'DhakaFlix Player',
+        debugShowCheckedModeBanner: false,
+        themeMode: ThemeController.instance.mode,
+        theme: ThemeController.build(Brightness.light),
+        darkTheme: ThemeController.build(Brightness.dark),
+        home: const HomeScreen(),
       ),
-      home: const HomeScreen(),
     );
   }
 }

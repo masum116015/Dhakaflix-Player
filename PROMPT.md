@@ -30,3 +30,8 @@ Build a lightweight, low-RAM, low-CPU cross-platform mobile media player (**Andr
 - **Audio names:** show language names (Hindi, English...) with channels/codec, using track metadata, falling back to the languages written in the file name (e.g. `[Hindi 5.1+English 5.1]`).
 - **Video quality:** the server stores each quality as a separate file, so the quality menu lists sibling video files in the same folder (1080p/720p/480p...) and switches to the chosen one. Embedded video tracks are shown too.
 - **Seek bar:** moved above the bottom buttons, thicker (6 px) with a larger thumb.
+
+## 6. v3 UI Update Prompt
+- **Day/Night/Auto theme** (saved locally) from the side menu; professional indigo + orange accent palette, rounded cards.
+- **Home search:** one search bar on the first page. A lightweight local index (category -> year -> movie folders) is built once, cached 24h, and matched fuzzily (typo tolerant, partial keywords), best matches first.
+- **Poster cards:** movie folders show the `a_AL_.jpg` thumbnail found inside each folder (decoded at small size to save RAM), with an icon fallback.
