@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import '../models/media_item.dart';
+import '../services/server_parser.dart';
 
 class PlayerScreen extends StatefulWidget {
   final String title;
@@ -30,6 +32,72 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   int _fitIndex = 0;
   double _currentSpeed = 1.0;
+
+  static const _langNames = {
+    'hin': 'Hindi', 'hi': 'Hindi', 'eng': 'English', 'en': 'English',
+    'ben': 'Bengali', 'bn': 'Bengali', 'tam': 'Tamil', 'ta': 'Tamil',
+    'tel': 'Telugu', 'te': 'Telugu', 'mal': 'Malayalam', 'kan': 'Kannada',
+    'urd': 'Urdu', 'jpn': 'Japanese', 'kor': 'Korean', 'spa': 'Spanish',
+    'fre': 'French', 'fra': 'French', 'ger': 'German', 'deu': 'German',
+    'chi': 'Chinese', 'zho': 'Chinese', 'rus': 'Russian', 'ara': 'Arabic',
+  };
+
+  /// Languages written in the file name, e.g. [Hindi 5.1+English 5.1].
+  List<String> _filenameLanguages() {
+    final name = Uri.decodeFull(widget.mediaUrl.split('/').last);
+    final found = <String>[];
+    final re = RegExp(
+        r'(Hindi|English|Bengali|Tamil|Telugu|Malayalam|Kannada|Urdu|Japanese|Korean|Spanish|French|German|Chinese|Russian|Arabic)',
+        caseSensitive: false);
+    for (final m in re.allMatches(name)) {
+      final l = m.group(1)!;
+      final cap = l[0].toUpperCase() + l.substring(1).toLowerCase();
+      if (!found.contains(cap)) found.add(cap);
+    }
+    return found;
+  }
+
+  String _audioLabel(AudioTrack t, int index, int total) {
+    String? lang;
+    final code = t.language?.toLowerCase();
+    if (code != null && _langNames.containsKey(code)) {
+      lang = _langNames[code];
+    }
+    if (lang == null) {
+      final fromName = _filenameLanguages();
+      if (fromName.length == total && index < fromName.length) {
+        lang = fromName[index];
+      }
+    }
+    lang ??= (t.title != null && t.title!.isNotEmpty)
+        ? t.title!
+        : 'Audio ${index + 1}';
+    final extra = <String>[];
+    if (t.channels != null && t.channels!.isNotEmpty) extra.add(t.channels!);
+    if (t.codec != null && t.codec!.isNotEmpty) extra.add(t.codec!.toUpperCase());
+    return extra.isEmpty ? lang : '$lang  (${extra.join(' • ')})';
+  }
+
+  String _qualityOf(String name) {
+    final m = RegExp(r'(2160p|1440p|1080p|720p|576p|480p|360p)',
+            caseSensitive: false)
+        .firstMatch(name);
+    return m?.group(1)?.toLowerCase() ?? '';
+  }
+
+  Future<List<MediaEntry>> _loadVersions() async {
+    final uri = Uri.parse(widget.mediaUrl);
+    final segs = List<String>.from(uri.pathSegments)..removeLast();
+    final parent = uri.replace(pathSegments: [...segs, '']).toString();
+    final items = await ServerParser.fetchDirectory(parent);
+    return items.where((e) => e.isVideo).toList();
+  }
+
+  void _switchVersion(MediaEntry e) {
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+      builder: (_) => PlayerScreen(title: e.name, mediaUrl: e.url),
+    ));
+  }
 
   @override
   void initState() {
@@ -138,14 +206,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   Navigator.pop(ctx);
                 },
               ),
-              if (videoTracks.isEmpty)
-                const ListTile(
-                  title: Text(
-                    'Single resolution file (original quality)',
-                    style: TextStyle(color: Colors.grey, fontSize: 13),
-                  ),
-                )
-              else
+              FutureBuilder<List<MediaEntry>>(
+                future: _loadVersions(),
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const ListTile(
+                      title: Text('Searching other qualities...',
+                          style: TextStyle(color: Colors.grey, fontSize: 13)),
+                    );
+                  }
+                  final list = snap.data ?? [];
+                  if (list.length < 2) {
+                    return const ListTile(
+                      title: Text(
+                        'No other quality found in this folder',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: list.map((e) {
+                      final q = _qualityOf(e.name);
+                      final current = e.url == widget.mediaUrl;
+                      return ListTile(
+                        title: Text(q.isEmpty ? e.name : '$q  •  ${e.size ?? ''}'),
+                        subtitle: Text(e.name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: current
+                            ? const Icon(Icons.check, color: Colors.redAccent)
+                            : null,
+                        onTap: current
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                _switchVersion(e);
+                              },
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              if (videoTracks.isNotEmpty)
                 ...videoTracks.map((t) {
                   final label = (t.w != null && t.h != null)
                       ? '${t.h}p (${t.w}x${t.h})'
@@ -169,14 +270,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                ...audioTracks.map(
-                  (t) => ListTile(
-                    title: Text(t.title ?? t.language ?? 'Audio ${t.id}'),
-                    trailing: _player.state.track.audio.id == t.id
+                ...audioTracks.asMap().entries.map(
+                  (en) => ListTile(
+                    title: Text(
+                        _audioLabel(en.value, en.key, audioTracks.length)),
+                    trailing: _player.state.track.audio.id == en.value.id
                         ? const Icon(Icons.check, color: Colors.redAccent)
                         : null,
                     onTap: () {
-                      _player.setAudioTrack(t);
+                      _player.setAudioTrack(en.value);
                       Navigator.pop(ctx);
                     },
                   ),
@@ -225,6 +327,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       volumeGesture: true,
       brightnessGesture: true,
       seekOnDoubleTap: true,
+      seekBarHeight: 6,
+      seekBarThumbSize: 18,
+      seekBarContainerHeight: 44,
+      seekBarMargin: const EdgeInsets.only(left: 16, right: 16, bottom: 52),
+      bottomButtonBarMargin: const EdgeInsets.only(left: 16, right: 8, bottom: 6),
       topButtonBar: [
         IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
