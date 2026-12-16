@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_item.dart';
 import '../services/server_parser.dart';
+import '../services/update_service.dart';
 import 'browser_screen.dart';
 import 'downloads_screen.dart';
 
@@ -23,6 +24,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadSavedServer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkAndPrompt(context);
+    });
   }
 
   Future<void> _loadSavedServer() async {
@@ -73,6 +77,14 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('DhakaFlix Player'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.system_update_outlined),
+            tooltip: 'Check for Updates',
+            onPressed: () => UpdateService.checkAndPrompt(
+              context,
+              showNoUpdateMessage: true,
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.download_for_offline_outlined),
             tooltip: 'Downloads',
