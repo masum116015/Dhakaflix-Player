@@ -142,11 +142,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
       if (mounted) Navigator.of(context).pop();
       await OpenFilex.open(apkPath);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _downloading = false;
-          _error = 'Download failed: $e';
+          _error = 'Download interrupted. Please check your internet and try again.';
         });
       }
     }
@@ -161,7 +161,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.update.releaseNotes),
+          const Text('A new version is ready to install.'),
           if (_downloading) ...[
             const SizedBox(height: 16),
             LinearProgressIndicator(value: _progress),

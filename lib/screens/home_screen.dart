@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_item.dart';
 import '../services/server_parser.dart';
 import '../services/update_service.dart';
@@ -17,32 +16,22 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final TextEditingController _ipController =
-      TextEditingController(text: '172.16.50.4');
+  static const String _serverUrl = '172.16.50.4';
+
   List<MediaEntry> _categories = [];
   bool _loading = false;
+  bool _connected = false;
   String? _error;
-  String _currentServer = '172.16.50.4';
   String _query = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadSavedServer();
+    _connectServer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       UpdateService.checkAndPrompt(context);
     });
-  }
-
-  Future<void> _loadSavedServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('last_server_ip');
-    if (saved != null && saved.isNotEmpty) {
-      _ipController.text = saved;
-      _currentServer = saved;
-    }
-    _connectServer();
   }
 
   static bool _isMovieOrSeriesCategory(MediaEntry item) {
@@ -67,38 +56,28 @@ class _HomeScreenState extends State<HomeScreen> {
     return true;
   }
 
-  Future<void> _connectServer({bool closeDrawer = false}) async {
-    final raw = _ipController.text.trim();
-    if (raw.isEmpty) return;
-
-    if (closeDrawer && mounted) {
-      Navigator.of(context).pop();
-    }
-
+  Future<void> _connectServer() async {
     setState(() {
       _loading = true;
       _error = null;
-      _currentServer = raw;
     });
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('last_server_ip', raw);
-
-      final items = (await ServerParser.fetchDirectory(raw))
+      final items = (await ServerParser.fetchDirectory(_serverUrl))
           .where(_isMovieOrSeriesCategory)
           .toList();
       if (!mounted) return;
       setState(() {
         _categories = items;
+        _connected = true;
         _loading = false;
       });
-      SearchService.instance.ensureIndex(raw, items);
-    } catch (e) {
+      SearchService.instance.ensureIndex(_serverUrl, items);
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error =
-            'Could not connect to $raw.\nMake sure you are on the same Wi-Fi/ISP network.\n\nDetails: $e';
+        _connected = false;
+        _error = 'Please Try Sam Online Network';
         _loading = false;
       });
     }
@@ -106,9 +85,48 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    _ipController.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _buildConnectionBanner() {
+    final isOk = _connected;
+    final color = isOk ? Colors.green : Colors.redAccent;
+    final text = isOk
+        ? 'Thanks for connecting with Sam online'
+        : 'Please Try Sam Online Network';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -120,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Reload',
-            onPressed: _loading ? null : () => _connectServer(),
+            onPressed: _loading ? null : _connectServer,
           ),
         ],
       ),
@@ -157,46 +175,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              const Text(
-                'SERVER SETTINGS',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _ipController,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: 'FTP / HTTP Server IP',
-                  hintText: '172.16.50.4',
-                  prefixIcon: const Icon(Icons.dns_outlined),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onSubmitted: (_) => _connectServer(closeDrawer: true),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _loading
-                    ? null
-                    : () => _connectServer(closeDrawer: true),
-                icon: const Icon(Icons.bolt),
-                label: const Text('Load Server'),
-              ),
+              const SizedBox(height: 16),
+              _buildConnectionBanner(),
+              const SizedBox(height: 12),
               const Divider(),
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Text('THEME',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey)),
+                child: Text(
+                  'THEME',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey,
+                  ),
+                ),
               ),
               AnimatedBuilder(
                 animation: ThemeController.instance,
@@ -206,17 +198,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     showSelectedIcon: false,
                     segments: const [
                       ButtonSegment(
-                          value: ThemeMode.light,
-                          icon: Icon(Icons.light_mode_outlined),
-                          label: Text('Day')),
+                        value: ThemeMode.light,
+                        icon: Icon(Icons.light_mode_outlined),
+                        label: Text('Day'),
+                      ),
                       ButtonSegment(
-                          value: ThemeMode.dark,
-                          icon: Icon(Icons.dark_mode_outlined),
-                          label: Text('Night')),
+                        value: ThemeMode.dark,
+                        icon: Icon(Icons.dark_mode_outlined),
+                        label: Text('Night'),
+                      ),
                       ButtonSegment(
-                          value: ThemeMode.system,
-                          icon: Icon(Icons.phone_android),
-                          label: Text('Auto')),
+                        value: ThemeMode.system,
+                        icon: Icon(Icons.phone_android),
+                        label: Text('Auto'),
+                      ),
                     ],
                     selected: {ThemeController.instance.mode},
                     onSelectionChanged: (s) =>
@@ -229,14 +224,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: const Text('Rebuild search index'),
                 onTap: () {
                   Navigator.pop(context);
-                  SearchService.instance.rebuild(_currentServer, _categories);
+                  SearchService.instance.rebuild(_serverUrl, _categories);
                 },
               ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.download_for_offline_outlined),
                 title: const Text('Downloads'),
-                subtitle: const Text('Offline movies & progress'),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(
@@ -248,7 +242,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ListTile(
                 leading: const Icon(Icons.system_update_outlined),
                 title: const Text('Check for Updates'),
-                subtitle: const Text('Update app from GitHub'),
                 onTap: () {
                   Navigator.pop(context);
                   UpdateService.checkAndPrompt(
@@ -256,14 +249,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     showNoUpdateMessage: true,
                   );
                 },
-              ),
-              const Divider(),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Text(
-                  'Active Server: $_currentServer',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
               ),
             ],
           ),
@@ -310,23 +295,32 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             if (s.building)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(children: [
-                  const SizedBox(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  children: [
+                    const SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2)),
-                  const SizedBox(width: 8),
-                  Text('Indexing server... ${s.index.length} found',
-                      style: const TextStyle(fontSize: 12)),
-                ]),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Indexing server... ${s.index.length} found',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
             Expanded(
               child: results.isEmpty
                   ? Center(
-                      child: Text(s.building
-                          ? 'Searching...'
-                          : 'No matching content found.'))
+                      child: Text(
+                        s.building
+                            ? 'Searching...'
+                            : 'No matching content found.',
+                      ),
+                    )
                   : GridView.builder(
                       padding: const EdgeInsets.all(12),
                       gridDelegate:
@@ -362,10 +356,17 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               const Icon(Icons.wifi_off, size: 48, color: Colors.redAccent),
               const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => _connectServer(),
+                onPressed: _connectServer,
                 child: const Text('Retry'),
               ),
             ],
@@ -375,7 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_categories.isEmpty) {
       return const Center(
-        child: Text('Open the menu (☰) to enter a server IP and tap Load.'),
+        child: Text('Please Try Sam Online Network'),
       );
     }
 
