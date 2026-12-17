@@ -22,13 +22,28 @@ class DownloadManager extends ChangeNotifier {
 
   Future<Directory> _getDownloadDirectory() async {
     if (Platform.isAndroid) {
-      final extDir = await getExternalStorageDirectory();
-      if (extDir != null) {
-        final moviesDir = Directory('${extDir.path}/DhakaFlixDownloads');
-        if (!await moviesDir.exists()) {
-          await moviesDir.create(recursive: true);
+      // Prefer the public Download/DhakaFlix folder so files stay in phone
+      // storage, appear in File Manager, and survive app uninstall.
+      try {
+        final publicDir = Directory('/storage/emulated/0/Download/DhakaFlix');
+        if (!await publicDir.exists()) {
+          await publicDir.create(recursive: true);
         }
-        return moviesDir;
+        // Verify write access with a quick probe file.
+        final probe = File('${publicDir.path}/.probe');
+        await probe.writeAsString('ok');
+        await probe.delete();
+        return publicDir;
+      } catch (_) {
+        // Fallback to app external storage if OS restricts public Download.
+        final extDir = await getExternalStorageDirectory();
+        if (extDir != null) {
+          final moviesDir = Directory('${extDir.path}/DhakaFlixDownloads');
+          if (!await moviesDir.exists()) {
+            await moviesDir.create(recursive: true);
+          }
+          return moviesDir;
+        }
       }
     }
     final appDir = await getApplicationDocumentsDirectory();
@@ -37,6 +52,36 @@ class DownloadManager extends ChangeNotifier {
       await moviesDir.create(recursive: true);
     }
     return moviesDir;
+  }
+
+  /// Loads previously downloaded files from disk so they persist across restarts.
+  Future<void> loadSavedDownloads() async {
+    try {
+      final dir = await _getDownloadDirectory();
+      if (!await dir.exists()) return;
+      final files = dir.listSync().whereType<File>().toList()
+        ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      var changed = false;
+      for (final f in files) {
+        final name = f.path.split(Platform.pathSeparator).last;
+        if (name.startsWith('.')) continue;
+        final existsInList = _items.any((i) => i.localPath == f.path);
+        if (!existsInList) {
+          _items.add(
+            DownloadItem(
+              id: 'saved_${f.path.hashCode}',
+              fileName: name,
+              url: '',
+              localPath: f.path,
+              progress: 1.0,
+              status: DownloadStatus.completed,
+            ),
+          );
+          changed = true;
+        }
+      }
+      if (changed) notifyListeners();
+    } catch (_) {}
   }
 
   Future<DownloadStartResult> startDownload(MediaEntry entry) async {

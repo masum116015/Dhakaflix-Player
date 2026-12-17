@@ -3,8 +3,19 @@ import '../models/media_item.dart';
 import '../services/download_manager.dart';
 import 'player_screen.dart';
 
-class DownloadsScreen extends StatelessWidget {
+class DownloadsScreen extends StatefulWidget {
   const DownloadsScreen({super.key});
+
+  @override
+  State<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+
+class _DownloadsScreenState extends State<DownloadsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    DownloadManager.instance.loadSavedDownloads();
+  }
 
   @override
   Widget build(BuildContext context) {
