@@ -36,6 +36,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _fitIndex = 0;
   double _currentSpeed = 1.0;
   bool _isLocked = false;
+  bool _isFullscreen = false;
   bool _showUnlockButton = false;
   Timer? _unlockHideTimer;
   DateTime? _lastBackPress;
@@ -128,8 +129,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.dispose();
   }
 
+  void _toggleFullscreen() {
+    setState(() => _isFullscreen = !_isFullscreen);
+    if (_isFullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+  }
+
   void _toggleLock(bool lock) {
     _unlockHideTimer?.cancel();
+    if (lock) {
+      final isLandscape =
+          MediaQuery.of(context).orientation == Orientation.landscape;
+      SystemChrome.setPreferredOrientations(
+        isLandscape
+            ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+            : [DeviceOrientation.portraitUp],
+      );
+    } else {
+      if (_isFullscreen) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      } else {
+        SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      }
+    }
     setState(() {
       _isLocked = lock;
       _showUnlockButton = lock;
@@ -183,26 +216,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
     Navigator.of(context).pop();
   }
 
-  void _downloadCurrentVideo() {
+  Future<void> _downloadCurrentVideo() async {
     if (!widget.mediaUrl.startsWith('http://') &&
         !widget.mediaUrl.startsWith('https://')) {
       return;
     }
-    DownloadManager.instance.startDownload(
+    final result = await DownloadManager.instance.startDownload(
       MediaEntry(
         name: widget.title,
         url: widget.mediaUrl,
         type: MediaEntryType.video,
       ),
     );
+    if (!mounted) return;
+    final message = switch (result) {
+      DownloadStartResult.started =>
+        'Download started — check the Downloads section for progress.',
+      DownloadStartResult.alreadyDownloading =>
+        'This video is already downloading. Check the Downloads section.',
+      DownloadStartResult.alreadyDownloaded =>
+        'This video is already downloaded and ready for offline playback.',
+    };
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('Downloading: ${widget.title}'),
+          content: Text(message),
           behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
-            label: 'View',
+            label: 'Downloads',
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const DownloadsScreen()),
@@ -469,10 +511,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
           onPressed: _showQualityAndTracksSheet,
         ),
       ],
-      bottomButtonBar: const [
-        MaterialPositionIndicator(),
-        Spacer(),
-        MaterialFullscreenButton(),
+      bottomButtonBar: [
+        const MaterialPositionIndicator(),
+        const Spacer(),
+        IconButton(
+          icon: Icon(
+            _isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+            color: Colors.white,
+          ),
+          tooltip: _isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
+          onPressed: _toggleFullscreen,
+        ),
       ],
     );
   }

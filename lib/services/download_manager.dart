@@ -4,6 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 
+enum DownloadStartResult {
+  started,
+  alreadyDownloading,
+  alreadyDownloaded,
+}
+
 class DownloadManager extends ChangeNotifier {
   static final DownloadManager instance = DownloadManager._();
   DownloadManager._();
@@ -33,10 +39,41 @@ class DownloadManager extends ChangeNotifier {
     return moviesDir;
   }
 
-  Future<void> startDownload(MediaEntry entry) async {
+  Future<DownloadStartResult> startDownload(MediaEntry entry) async {
+    for (final existing in _items) {
+      if (existing.url == entry.url) {
+        if (existing.status == DownloadStatus.downloading) {
+          return DownloadStartResult.alreadyDownloading;
+        }
+        if (existing.status == DownloadStatus.completed &&
+            await File(existing.localPath).exists()) {
+          return DownloadStartResult.alreadyDownloaded;
+        }
+      }
+    }
+
     final dir = await _getDownloadDirectory();
     final safeName = entry.name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
     final savePath = '${dir.path}/$safeName';
+    if (await File(savePath).exists()) {
+      final alreadyTracked = _items.any((i) => i.localPath == savePath);
+      if (!alreadyTracked) {
+        _items.insert(
+          0,
+          DownloadItem(
+            id: '${DateTime.now().millisecondsSinceEpoch}_$safeName',
+            fileName: entry.name,
+            url: entry.url,
+            localPath: savePath,
+            progress: 1.0,
+            status: DownloadStatus.completed,
+          ),
+        );
+        notifyListeners();
+      }
+      return DownloadStartResult.alreadyDownloaded;
+    }
+
     final id = '${DateTime.now().millisecondsSinceEpoch}_$safeName';
 
     final task = DownloadItem(
@@ -51,10 +88,15 @@ class DownloadManager extends ChangeNotifier {
     _items.insert(0, task);
     notifyListeners();
 
+    _runDownload(task, cancelToken);
+    return DownloadStartResult.started;
+  }
+
+  Future<void> _runDownload(DownloadItem task, CancelToken cancelToken) async {
     try {
       await _dio.download(
-        entry.url,
-        savePath,
+        task.url,
+        task.localPath,
         cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
           task.receivedBytes = received;
@@ -78,7 +120,7 @@ class DownloadManager extends ChangeNotifier {
       task.status = DownloadStatus.failed;
       task.errorMessage = e.toString();
     } finally {
-      _cancelTokens.remove(id);
+      _cancelTokens.remove(task.id);
       notifyListeners();
     }
   }

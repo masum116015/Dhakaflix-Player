@@ -76,20 +76,32 @@ class _BrowserScreenState extends State<BrowserScreen> {
     );
   }
 
-  void _downloadFile(MediaEntry item) {
-    DownloadManager.instance.startDownload(item);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Downloading: ${item.name}'),
-        action: SnackBarAction(
-          label: 'View',
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+  Future<void> _downloadFile(MediaEntry item) async {
+    final result = await DownloadManager.instance.startDownload(item);
+    if (!mounted) return;
+    final message = switch (result) {
+      DownloadStartResult.started =>
+        'Download started — check the Downloads section for progress.',
+      DownloadStartResult.alreadyDownloading =>
+        'Already downloading. Check the Downloads section.',
+      DownloadStartResult.alreadyDownloaded =>
+        'Already downloaded and ready for offline playback.',
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Downloads',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+            ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _fileTile(MediaEntry item) {
