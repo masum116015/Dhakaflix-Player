@@ -1,6 +1,6 @@
 {
   "server_ip": "172.16.50.4",
-  "allowed_ips": ["103.73.224.0/22"],
+  "allowed_ips": ["103.73.224.0/22", "103.55.144.0/22"],
   "maintenance": false,
   "notice": ""
 }
