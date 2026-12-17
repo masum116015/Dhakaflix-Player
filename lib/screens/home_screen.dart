@@ -45,6 +45,28 @@ class _HomeScreenState extends State<HomeScreen> {
     _connectServer();
   }
 
+  static bool _isMovieOrSeriesCategory(MediaEntry item) {
+    final text = '${item.name} ${item.url}'.toLowerCase();
+    const blocked = [
+      'game',
+      'software',
+      'other ftp',
+      'dhaka-flix-8',
+      'app',
+      'driver',
+      'os ',
+      'windows',
+      'iso',
+      'crack',
+      'ebook',
+      'pdf',
+    ];
+    for (final word in blocked) {
+      if (text.contains(word)) return false;
+    }
+    return true;
+  }
+
   Future<void> _connectServer({bool closeDrawer = false}) async {
     final raw = _ipController.text.trim();
     if (raw.isEmpty) return;
@@ -63,7 +85,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('last_server_ip', raw);
 
-      final items = await ServerParser.fetchDirectory(raw);
+      final items = (await ServerParser.fetchDirectory(raw))
+          .where(_isMovieOrSeriesCategory)
+          .toList();
       if (!mounted) return;
       setState(() {
         _categories = items;
