@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
+import '../services/remote_config_service.dart';
 import '../services/server_parser.dart';
-import '../services/update_service.dart';
-import '../services/search_service.dart';
 import '../services/theme_controller.dart';
-import '../widgets/movie_card.dart';
+import '../services/update_service.dart';
 import 'browser_screen.dart';
 import 'downloads_screen.dart';
 
@@ -16,12 +15,11 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const String _serverUrl = '172.16.50.4';
-
   List<MediaEntry> _categories = [];
   bool _loading = false;
   bool _connected = false;
   String? _error;
+  String _notice = '';
   String _query = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -63,7 +61,23 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      final items = (await ServerParser.fetchDirectory(_serverUrl))
+      final access = await RemoteConfigService.checkAccess();
+      if (!mounted) return;
+
+      _notice = access.config.notice;
+
+      if (!access.allowed) {
+        setState(() {
+          _connected = false;
+          _categories = [];
+          _error = access.blockReason ?? 'Please Try Sam Online Network';
+          _loading = false;
+        });
+        return;
+      }
+
+      // Single lightweight request to the portal page — zero background crawling.
+      final items = (await ServerParser.fetchDirectory(access.config.serverIp))
           .where(_isMovieOrSeriesCategory)
           .toList();
       if (!mounted) return;
@@ -72,7 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _connected = true;
         _loading = false;
       });
-      SearchService.instance.ensureIndex(_serverUrl, items);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -87,6 +100,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  List<MediaEntry> get _filteredCategories {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _categories;
+    return _categories
+        .where((c) => c.name.toLowerCase().contains(q))
+        .toList();
   }
 
   Widget _buildConnectionBanner() {
@@ -219,14 +240,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.manage_search),
-                title: const Text('Rebuild search index'),
-                onTap: () {
-                  Navigator.pop(context);
-                  SearchService.instance.rebuild(_serverUrl, _categories);
-                },
-              ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.download_for_offline_outlined),
@@ -256,11 +269,28 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: Column(
         children: [
+          if (_notice.isNotEmpty && _connected)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _notice,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: TextField(
               decoration: InputDecoration(
-                hintText: 'Search movies & content...',
+                hintText: 'Filter categories...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isEmpty
                     ? null
@@ -277,69 +307,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onChanged: (v) => setState(() => _query = v),
             ),
           ),
-          Expanded(
-            child: _query.trim().isEmpty ? _buildBody() : _buildResults(),
-          ),
+          Expanded(child: _buildBody()),
         ],
       ),
-    );
-  }
-
-  Widget _buildResults() {
-    return AnimatedBuilder(
-      animation: SearchService.instance,
-      builder: (context, _) {
-        final s = SearchService.instance;
-        final results = s.search(_query);
-        return Column(
-          children: [
-            if (s.building)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Indexing server... ${s.index.length} found',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: results.isEmpty
-                  ? Center(
-                      child: Text(
-                        s.building
-                            ? 'Searching...'
-                            : 'No matching content found.',
-                      ),
-                    )
-                  : GridView.builder(
-                      padding: const EdgeInsets.all(12),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        childAspectRatio: 0.55,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                      ),
-                      itemCount: results.length,
-                      itemBuilder: (_, i) => MovieCard(
-                        entry: results[i],
-                        onTap: () => openMovieCard(context, results[i]),
-                      ),
-                    ),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -374,9 +344,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    if (_categories.isEmpty) {
-      return const Center(
-        child: Text('Please Try Sam Online Network'),
+
+    final list = _filteredCategories;
+    if (list.isEmpty) {
+      return Center(
+        child: Text(
+          _query.isEmpty
+              ? 'Please Try Sam Online Network'
+              : 'No matching category found.',
+        ),
       );
     }
 
@@ -388,9 +364,9 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
       ),
-      itemCount: _categories.length,
+      itemCount: list.length,
       itemBuilder: (context, index) {
-        final item = _categories[index];
+        final item = list[index];
         return InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () {
