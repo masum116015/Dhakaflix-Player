@@ -157,8 +157,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 mainAxisSpacing: 10,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) =>
-                    MovieCard(entry: posters[i], onTap: () => _open(posters[i])),
+                (_, i) => MovieCard(
+                  entry: posters[i],
+                  onTap: () => openMovieCard(context, posters[i]),
+                ),
                 childCount: posters.length,
               ),
             ),

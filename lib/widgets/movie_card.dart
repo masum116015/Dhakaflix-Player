@@ -1,8 +1,57 @@
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
+import '../screens/browser_screen.dart';
+import '../screens/player_screen.dart';
+import '../services/server_parser.dart';
 
 bool looksLikeMovieFolder(String name) =>
     name.length > 12 && RegExp(r'\(\d{4}\)').hasMatch(name);
+
+/// Directly plays the first video inside a movie folder; falls back to
+/// BrowserScreen if the folder contains subfolders (e.g. TV series seasons).
+Future<void> openMovieCard(BuildContext context, MediaEntry entry) async {
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(child: CircularProgressIndicator()),
+  );
+
+  try {
+    final items = await ServerParser.fetchDirectory(entry.url);
+    if (!context.mounted) return;
+    Navigator.of(context).pop(); // close loading dialog
+
+    final videos = items.where((e) => e.isVideo).toList();
+    if (videos.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PlayerScreen(
+            title: videos.first.name,
+            mediaUrl: videos.first.url,
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BrowserScreen(title: entry.name, url: entry.url),
+      ),
+    );
+  } catch (_) {
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BrowserScreen(title: entry.name, url: entry.url),
+      ),
+    );
+  }
+}
 
 class MovieCard extends StatelessWidget {
   final MediaEntry entry;

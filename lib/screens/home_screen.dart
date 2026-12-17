@@ -315,13 +315,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       itemCount: results.length,
                       itemBuilder: (_, i) => MovieCard(
                         entry: results[i],
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => BrowserScreen(
-                                title: results[i].name, url: results[i].url),
-                          ),
-                        ),
+                        onTap: () => openMovieCard(context, results[i]),
                       ),
                     ),
             ),

@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../models/media_item.dart';
+import '../services/download_manager.dart';
 import '../services/server_parser.dart';
+import 'downloads_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   final String title;
@@ -32,6 +35,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   int _fitIndex = 0;
   double _currentSpeed = 1.0;
+  bool _isLocked = false;
+  bool _showUnlockButton = false;
+  Timer? _unlockHideTimer;
+  DateTime? _lastBackPress;
 
   static const _langNames = {
     'hin': 'Hindi', 'hi': 'Hindi', 'eng': 'English', 'en': 'English',
@@ -114,10 +121,95 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _unlockHideTimer?.cancel();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _player.dispose();
     super.dispose();
+  }
+
+  void _toggleLock(bool lock) {
+    _unlockHideTimer?.cancel();
+    setState(() {
+      _isLocked = lock;
+      _showUnlockButton = lock;
+    });
+    if (lock) {
+      _scheduleHideUnlockButton();
+    }
+  }
+
+  void _scheduleHideUnlockButton() {
+    _unlockHideTimer?.cancel();
+    _unlockHideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _isLocked) {
+        setState(() => _showUnlockButton = false);
+      }
+    });
+  }
+
+  void _handleBackAttempt() {
+    if (_isLocked) {
+      setState(() => _showUnlockButton = true);
+      _scheduleHideUnlockButton();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Screen is locked. Tap the lock icon to unlock.'),
+            duration: Duration(milliseconds: 1200),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastBackPress == null ||
+        now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+      _lastBackPress = now;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Press back again to exit player'),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    Navigator.of(context).pop();
+  }
+
+  void _downloadCurrentVideo() {
+    if (!widget.mediaUrl.startsWith('http://') &&
+        !widget.mediaUrl.startsWith('https://')) {
+      return;
+    }
+    DownloadManager.instance.startDownload(
+      MediaEntry(
+        name: widget.title,
+        url: widget.mediaUrl,
+        type: MediaEntryType.video,
+      ),
+    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Downloading: ${widget.title}'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'View',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+            ),
+          ),
+        ),
+      );
   }
 
   void _cycleFitMode() {
@@ -335,7 +427,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       topButtonBar: [
         IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _handleBackAttempt,
         ),
         Expanded(
           child: Text(
@@ -348,6 +440,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
               fontWeight: FontWeight.w500,
             ),
           ),
+        ),
+        if (widget.mediaUrl.startsWith('http://') ||
+            widget.mediaUrl.startsWith('https://'))
+          IconButton(
+            icon: const Icon(Icons.download, color: Colors.white),
+            tooltip: 'Download',
+            onPressed: _downloadCurrentVideo,
+          ),
+        IconButton(
+          icon: const Icon(Icons.lock_open, color: Colors.white),
+          tooltip: 'Lock Screen',
+          onPressed: () => _toggleLock(true),
         ),
         IconButton(
           icon: const Icon(Icons.aspect_ratio, color: Colors.white),
@@ -376,15 +480,55 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final controlsTheme = _buildControlsTheme();
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: MaterialVideoControlsTheme(
-          normal: controlsTheme,
-          fullscreen: controlsTheme,
-          child: Video(
-            controller: _controller,
-            fit: _fitModes[_fitIndex].$1,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBackAttempt();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              MaterialVideoControlsTheme(
+                normal: controlsTheme,
+                fullscreen: controlsTheme,
+                child: Video(
+                  controller: _controller,
+                  fit: _fitModes[_fitIndex].$1,
+                  controls: _isLocked
+                      ? NoVideoControls
+                      : MaterialVideoControls,
+                ),
+              ),
+              if (_isLocked)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      setState(() => _showUnlockButton = !_showUnlockButton);
+                      if (_showUnlockButton) _scheduleHideUnlockButton();
+                    },
+                    child: _showUnlockButton
+                        ? Align(
+                            alignment: Alignment.topLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.black54,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () => _toggleLock(false),
+                                icon: const Icon(Icons.lock),
+                                label: const Text('Unlock'),
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
