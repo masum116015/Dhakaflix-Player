@@ -28,10 +28,13 @@ class AccessCheckResult {
 }
 
 class RemoteConfigService {
-  static const _configUrls = [
-    'https://cdn.jsdelivr.net/gh/masum116015/Dhakaflix-Player@main/config.json',
-    'https://raw.githubusercontent.com/masum116015/Dhakaflix-Player/main/config.json',
-  ];
+  static List<String> _configUrls() {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    return [
+      'https://raw.githubusercontent.com/masum116015/Dhakaflix-Player/main/config.json?t=$ts',
+      'https://cdn.jsdelivr.net/gh/masum116015/Dhakaflix-Player@main/config.json',
+    ];
+  }
 
   static const _ipUrls = [
     'https://api.ipify.org?format=json',
@@ -39,7 +42,7 @@ class RemoteConfigService {
   ];
 
   static Future<RemoteConfig> fetchConfig() async {
-    for (final url in _configUrls) {
+    for (final url in _configUrls()) {
       try {
         final res = await http
             .get(Uri.parse(url))
