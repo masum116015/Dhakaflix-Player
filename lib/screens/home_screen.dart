@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
+import '../services/auth_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/server_parser.dart';
 import '../services/theme_controller.dart';
@@ -8,7 +9,16 @@ import 'browser_screen.dart';
 import 'downloads_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final String? userEmail;
+  final String? expireDate;
+  final VoidCallback? onSignedOut;
+
+  const HomeScreen({
+    super.key,
+    this.userEmail,
+    this.expireDate,
+    this.onSignedOut,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -261,6 +271,31 @@ class _HomeScreenState extends State<HomeScreen> {
                     context,
                     showNoUpdateMessage: true,
                   );
+                },
+              ),
+              const Divider(),
+              if (widget.userEmail != null)
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(
+                    widget.userEmail!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: widget.expireDate != null
+                      ? Text('Valid until: ${widget.expireDate}')
+                      : null,
+                ),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Colors.redAccent),
+                title: const Text(
+                  'Logout',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await AuthService.signOut();
+                  widget.onSignedOut?.call();
                 },
               ),
             ],

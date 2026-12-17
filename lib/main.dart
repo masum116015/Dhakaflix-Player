@@ -1,11 +1,13 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
-import 'screens/home_screen.dart';
+import 'screens/login_screen.dart';
 import 'services/theme_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  await Firebase.initializeApp();
   await ThemeController.instance.load();
   runApp(const DhakaFlixPlayerApp());
 }
@@ -23,7 +25,7 @@ class DhakaFlixPlayerApp extends StatelessWidget {
         themeMode: ThemeController.instance.mode,
         theme: ThemeController.build(Brightness.light),
         darkTheme: ThemeController.build(Brightness.dark),
-        home: const HomeScreen(),
+        home: const AuthGate(),
       ),
     );
   }
