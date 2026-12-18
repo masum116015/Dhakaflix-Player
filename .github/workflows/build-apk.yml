@@ -1,12 +1,12 @@
 name: Build Android APK
 
 on:
-  push:
-    branches: [ main, master ]
-    paths-ignore:
-      - 'config.json'
-      - '**.md'
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Optional update note (e.g. Bug fixes & new features)'
+        required: false
+        default: 'New version available.'
 
 permissions:
   contents: write
@@ -79,5 +79,5 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: DhakaFlix Player v1.0.${{ github.run_number }}
-          body: "Automatic build #${{ github.run_number }} from GitHub."
+          body: "${{ github.event.inputs.release_notes || 'New version available.' }}"
           files: build/app/outputs/flutter-apk/app-release.apk
