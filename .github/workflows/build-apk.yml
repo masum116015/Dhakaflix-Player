@@ -56,9 +56,10 @@ jobs:
             sed -i '/id("dev.flutter.flutter-gradle-plugin")/a \    id("com.google.gms.google-services")' android/app/build.gradle.kts
           fi
 
-      - name: Configure Android permissions (HTTP cleartext + In-App APK install)
+      - name: Configure Android permissions & app label (DhakaFlix)
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/android:label="[^"]*"/android:label="DhakaFlix"/' "$MANIFEST"
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"\/>\n    <application/' "$MANIFEST"
           fi
@@ -82,6 +83,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.event.inputs.version_prefix || '1.0' }}.${{ github.run_number }}
-          name: DhakaFlix Player v${{ github.event.inputs.version_prefix || '1.0' }}.${{ github.run_number }}
+          name: DhakaFlix v${{ github.event.inputs.version_prefix || '1.0' }}.${{ github.run_number }}
           body: "${{ github.event.inputs.release_notes || 'New version available.' }}"
           files: build/app/outputs/flutter-apk/app-release.apk
