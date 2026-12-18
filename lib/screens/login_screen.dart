@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../services/download_manager.dart';
 import 'home_screen.dart';
 
 class AuthGate extends StatefulWidget {
@@ -10,18 +11,65 @@ class AuthGate extends StatefulWidget {
   State<AuthGate> createState() => _AuthGateState();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
+  static const Duration _idleTimeout = Duration(minutes: 15);
+
   bool _checking = true;
   SubscriptionStatus? _status;
+  DateTime? _pausedAt;
+  String? _sessionMessage;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _check();
   }
 
-  Future<void> _check() async {
-    setState(() => _checking = true);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (AuthService.currentUser == null) return;
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      if (!AuthService.isVideoPlaying &&
+          !DownloadManager.instance.hasActiveDownloads) {
+        _pausedAt ??= DateTime.now();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      final paused = _pausedAt;
+      _pausedAt = null;
+      if (paused != null &&
+          !AuthService.isVideoPlaying &&
+          !DownloadManager.instance.hasActiveDownloads &&
+          DateTime.now().difference(paused) >= _idleTimeout) {
+        _autoLogout();
+      }
+    }
+  }
+
+  Future<void> _autoLogout() async {
+    await AuthService.signOut();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _status = null;
+      _checking = false;
+      _sessionMessage = 'Session expired. Please sign in again.';
+    });
+  }
+
+  Future<void> _check({bool clearMessage = false}) async {
+    setState(() {
+      _checking = true;
+      if (clearMessage) _sessionMessage = null;
+    });
     if (AuthService.currentUser == null) {
       setState(() {
         _status = null;
@@ -36,7 +84,7 @@ class _AuthGateState extends State<AuthGate> {
         _status = st;
         _checking = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _status = SubscriptionStatus(
@@ -58,14 +106,17 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     if (AuthService.currentUser == null) {
-      return LoginScreen(onAuthenticated: _check);
+      return LoginScreen(
+        infoMessage: _sessionMessage,
+        onAuthenticated: () => _check(clearMessage: true),
+      );
     }
 
     if (_status != null && _status!.allowed) {
       return HomeScreen(
         userEmail: _status!.email,
         expireDate: _status!.expireDate,
-        onSignedOut: _check,
+        onSignedOut: () => _check(clearMessage: true),
       );
     }
 
@@ -104,7 +155,7 @@ class _AuthGateState extends State<AuthGate> {
                 TextButton(
                   onPressed: () async {
                     await AuthService.signOut();
-                    _check();
+                    _check(clearMessage: true);
                   },
                   child: const Text('Logout'),
                 ),
@@ -119,7 +170,13 @@ class _AuthGateState extends State<AuthGate> {
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback onAuthenticated;
-  const LoginScreen({super.key, required this.onAuthenticated});
+  final String? infoMessage;
+
+  const LoginScreen({
+    super.key,
+    required this.onAuthenticated,
+    this.infoMessage,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -129,9 +186,28 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _isSignUp = false;
+  bool _rememberMe = true;
   bool _loading = false;
   bool _obscure = true;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedCredentials();
+  }
+
+  Future<void> _loadSavedCredentials() async {
+    try {
+      final saved = await AuthService.loadSavedCredentials();
+      if (!mounted) return;
+      setState(() {
+        _rememberMe = saved.remember;
+        if (saved.email.isNotEmpty) _emailCtrl.text = saved.email;
+        if (saved.password.isNotEmpty) _passCtrl.text = saved.password;
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -158,6 +234,11 @@ class _LoginScreenState extends State<LoginScreen> {
         await AuthService.signUp(email, pass);
       } else {
         await AuthService.signIn(email, pass);
+      }
+      if (_rememberMe) {
+        await AuthService.saveCredentials(email, pass);
+      } else {
+        await AuthService.clearCredentials();
       }
       widget.onAuthenticated();
     } on FirebaseAuthException catch (e) {
@@ -187,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Password reset email sent!')),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'Could not send reset email.');
     }
@@ -208,7 +289,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Icon(Icons.play_circle_filled, size: 64, color: scheme.primary),
                 const SizedBox(height: 12),
                 const Text(
-                  'DhakaFlix Player',
+                  'DhakaFlix',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                 ),
@@ -218,7 +299,22 @@ class _LoginScreenState extends State<LoginScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
-                const SizedBox(height: 28),
+                if (widget.infoMessage != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      widget.infoMessage!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.orange),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
                 TextField(
                   controller: _emailCtrl,
                   keyboardType: TextInputType.emailAddress,
@@ -243,15 +339,30 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   onSubmitted: (_) => _submit(),
                 ),
+                CheckboxListTile(
+                  value: _rememberMe,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Remember me'),
+                  onChanged: _loading
+                      ? null
+                      : (v) async {
+                          final checked = v ?? false;
+                          setState(() => _rememberMe = checked);
+                          if (!checked) {
+                            await AuthService.clearCredentials();
+                          }
+                        },
+                ),
                 if (_error != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Text(
                     _error!,
                     style: const TextStyle(color: Colors.redAccent),
                     textAlign: TextAlign.center,
                   ),
                 ],
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 FilledButton(
                   onPressed: _loading ? null : _submit,
                   child: Padding(

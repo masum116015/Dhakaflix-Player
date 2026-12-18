@@ -20,6 +20,9 @@ class DownloadManager extends ChangeNotifier {
 
   List<DownloadItem> get items => List.unmodifiable(_items);
 
+  bool get hasActiveDownloads =>
+      _items.any((i) => i.status == DownloadStatus.downloading);
+
   Future<Directory> _getDownloadDirectory() async {
     if (Platform.isAndroid) {
       // Prefer the public Download/DhakaFlix folder so files stay in phone

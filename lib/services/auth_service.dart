@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SubscriptionStatus {
@@ -20,8 +21,35 @@ class SubscriptionStatus {
 class AuthService {
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseFirestore _db = FirebaseFirestore.instance;
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  /// Set true while PlayerScreen is active so idle auto-logout never interrupts playback.
+  static bool isVideoPlaying = false;
 
   static User? get currentUser => _auth.currentUser;
+
+  static Future<void> saveCredentials(String email, String password) async {
+    await _secureStorage.write(key: 'saved_email', value: email.trim());
+    await _secureStorage.write(key: 'saved_password', value: password);
+    await _secureStorage.write(key: 'remember_me', value: 'true');
+  }
+
+  static Future<void> clearCredentials() async {
+    await _secureStorage.delete(key: 'saved_email');
+    await _secureStorage.delete(key: 'saved_password');
+    await _secureStorage.write(key: 'remember_me', value: 'false');
+  }
+
+  static Future<({String email, String password, bool remember})>
+      loadSavedCredentials() async {
+    final remember = (await _secureStorage.read(key: 'remember_me')) != 'false';
+    if (!remember) {
+      return (email: '', password: '', remember: false);
+    }
+    final email = await _secureStorage.read(key: 'saved_email') ?? '';
+    final password = await _secureStorage.read(key: 'saved_password') ?? '';
+    return (email: email, password: password, remember: true);
+  }
 
   static Future<String> getOrCreateDeviceId() async {
     final prefs = await SharedPreferences.getInstance();

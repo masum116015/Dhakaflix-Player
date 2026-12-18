@@ -164,7 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('DhakaFlix Player'),
+        title: const Text('DhakaFlix'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -191,7 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'DhakaFlix Player',
+                          'DhakaFlix',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,

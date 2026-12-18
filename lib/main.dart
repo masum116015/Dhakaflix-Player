@@ -20,7 +20,7 @@ class DhakaFlixPlayerApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: ThemeController.instance,
       builder: (_, __) => MaterialApp(
-        title: 'DhakaFlix Player',
+        title: 'DhakaFlix',
         debugShowCheckedModeBanner: false,
         themeMode: ThemeController.instance.mode,
         theme: ThemeController.build(Brightness.light),

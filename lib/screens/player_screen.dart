@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../models/media_item.dart';
+import '../services/auth_service.dart';
 import '../services/download_manager.dart';
 import '../services/server_parser.dart';
 import 'downloads_screen.dart';
@@ -110,6 +111,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    AuthService.isVideoPlaying = true;
     // Cap buffer to 16 MB for low RAM usage on mobile devices.
     _player = Player(
       configuration: const PlayerConfiguration(
@@ -122,6 +124,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    AuthService.isVideoPlaying = false;
     _unlockHideTimer?.cancel();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
